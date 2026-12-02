@@ -1,0 +1,144 @@
+---
+title: 'Create a book'
+description: "Make a Storyland, Family or Writer's Room book through the API, with its words and pictures, and follow it until it is done."
+---
+`POST /books` makes a book in any of the three modes. The same call can also start the AI, so one request can end with a finished, illustrated book.
+
+```bash
+curl -X POST https://books.example.com/api/v1/books \
+  -H "Authorization: Bearer mb_your_key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "mode": "storyland",
+    "generate": true,
+    "story": {"hero": "dragon", "friend": "owl", "place": "castle",
+              "problem": "treasure", "stickers": ["pizza", "crown"]}
+  }'
+```
+
+The key needs `books:write`, and `generate` when `generate` is true.
+
+| Field | |
+| --- | --- |
+| `mode` | `storyland`, `family` or `writers_room`. Required. |
+| `format` | `picture_book`, `short_story`, `chapter_book` or `novel`. Each mode offers some of them; the default suits the mode. |
+| `title`, `subtitle`, `language`, `audience` | Optional. `language` is a code such as `en`; `audience` is `ages_3_5` … `adult`. |
+| `target_pages`, `target_words` | Length, capped by your plan and the site's ceiling. Picture books are measured in pages, the rest in words. |
+| `art_style` | A style slug or id from `GET /art-styles`. |
+| `story` | What the book is about. The shape depends on the mode (below). |
+| `generate` | `true` starts the AI at once. Without it you get an empty book, and `story` is saved as a draft. |
+| `images` | `true` (the default) also draws the pictures of a picture book, or the cover of a longer one. |
+
+`GET /meta` lists every valid value for your account (modes and what your plan allows, formats, audiences, languages, Storyland picks, the Family recipe, avatar choices and art styles). Build requests from it.
+
+<Note>
+If the AI cannot start, for example there are not enough credits or the plan does not allow it, the call fails and **no book is kept**, so it never uses up your books for the month. If a step fails after it has started, for example the AI provider is down, the book stays, the run's `error` says why, nothing is charged, and `POST /books/{id}/generate` tries again.
+</Note>
+
+## Storyland
+
+A picture book from a child's picks, the same ones as in the app.
+
+```json
+{"mode": "storyland", "generate": true,
+ "story": {"hero": "dragon", "friend": "owl", "place": "castle", "problem": "treasure",
+           "stickers": ["pizza", "crown"], "idea": "It should be funny."}}
+```
+
+- `hero` (or `kid_id`, one of your children, to make them the hero), `place` and `problem` are required.
+- `friend` is optional (`none` goes alone). Up to three `stickers` turn up in the story.
+- `"dice": true` rolls whatever you did not pick.
+
+Storyland books are for children, so the audience is a child audience, set from the child's age when `kid_id` is used.
+
+## Family
+
+A personal story starring your own children, from the recipe card.
+
+```json
+{"mode": "family", "generate": true,
+ "story": {"kids": [12], "place": "seaside", "sidekick": "a crab named Pinch",
+           "lesson": "being-brave", "mood": "cosy", "length": "short",
+           "today": "She lost a tooth."}}
+```
+
+- Add children first with `POST /kids` (name, age, pronoun, avatar, likes, things to leave out). `kids` takes one to three of their ids.
+- `place`, `lesson` and `mood` use the lists from `GET /meta`; `"other"` plus `place_other` or `lesson_other` takes your own words.
+- `length` is `short` (8 pages), `medium` (12) or `long` (16), within your plan.
+- With the site's and your plan's permission you can send a photo of one child for a closer likeness. Use a multipart request with `photo`, `photo_for` (the child's id) and `consent: true`. The photo is checked, used once for that child's character sheet and deleted.
+
+A Family book can also be a `short_story` or `chapter_book`: the recipe becomes the idea the longer book is written from.
+
+## Writer's Room
+
+Picture books, short stories, chapter books and novels written from an idea.
+
+```json
+{"mode": "writers_room", "format": "chapter_book", "generate": true, "target_words": 8000,
+ "genre_mix": {"mystery": 70, "fantasy": 30}, "tone": {"mood": 30},
+ "story": {"idea": "A lighthouse keeper on a coast where the sea left a century ago.",
+           "structure": "three_acts", "chapters": 8}}
+```
+
+A picture book needs only `story.idea`. A longer book runs these steps, one after the other:
+
+| Step | Does |
+| --- | --- |
+| `premise` | Three premise cards; the first becomes the book's premise. Skipped when you give `story.premise` |
+| `outline` | Plans the chapters and scenes with the structure you chose |
+| `draft` | Writes every scene, in order, each knowing how the last one ended |
+| `cover` | Draws the cover |
+
+By default a longer book runs `premise`, `outline` and `cover`. Writing a whole novel can use a lot of credits, so `draft` only runs when you ask for it:
+
+```json
+"autopilot": {"steps": ["premise", "outline", "draft", "cover"]}
+```
+
+If credits run out or a step fails, the pipeline stops and says why. Fix the cause and call `POST /books/{id}/generate`: it carries on from the step that stopped.
+
+### Stage by stage
+
+Instead of one call you can work like the Writer's Room does, with a call per stage:
+
+| Call | Does |
+| --- | --- |
+| `POST /books/{id}/premises` | Three premise cards from an idea, a "what if" or a picture. Send cards back with `locked` field names to keep those lines |
+| `PUT /books/{id}/premise` | Choose a card (`run_id` and `card`), or write a premise yourself |
+| `POST /books/{id}/blurb` | Writes the back-cover blurb |
+| `POST /books/{id}/outline` | Plans the chapters. Only while nothing is written or drawn |
+| `POST /books/{id}/draft` | Writes every empty scene; `chapter_id` limits it to one chapter. `DELETE` stops it |
+| `POST /books/{id}/nodes/{node}/draft` | Writes or continues one scene |
+| `POST /books/{id}/journal/suggest` | Character ideas |
+| `POST /books/{id}/journal/{entry}/fill` | Fills the blank fields of one journal entry |
+
+## Start later
+
+Leave out `generate` to make the book now and write it later. `story` can be partial; the missing parts are checked when you start.
+
+```bash
+curl -X POST …/books -d '{"mode": "storyland", "story": {"hero": "cat", "place": "moon"}}'
+curl -X POST …/books/{id}/generate -d '{"story": {"problem": "lost"}}'
+```
+
+## Follow the work
+
+Every step that uses the AI is a **run**. The answer to the call that started it contains the first run, and a `Location` header pointing to it.
+
+```bash
+curl https://books.example.com/api/v1/runs/{run_id} -H "Authorization: Bearer mb_your_key"
+```
+
+A run has a `status` (`pending`, `processing`, `completed`, `failed`, `cancelled`), a `progress`, an `output` when it is done, and what it cost. Poll every few seconds until `finished` is `true`. A failed or cancelled run is **not charged**. A run still waiting can be cancelled with `POST /runs/{id}/cancel`.
+
+For a whole book, `GET /books/{id}/progress` is easier: it reports a `stage` (`idle`, `working`, `done`, `stopped`), how many pages, words and pictures exist, the steps of the pipeline with their state, and why it stopped.
+
+<Note>
+The AI work is done by the queue. On a live site the one-minute cron job described in [Cron and queue](/installation/cron-and-queue) must be running, or runs stay `pending`.
+</Note>
+
+## Credits and limits
+
+Starting AI work holds the most it can cost and charges only what it used. The call is refused with `402 insufficient_credits` when there are not enough credits, and with `403 quota_reached` or `feature_not_included` when the plan does not allow it (a mode, a format, the length, illustrations or narration this month). Check `GET /me/credits` and `GET /me/usage` before large jobs.
+
+Other things you can do with a finished book: `PUT /books/{id}/status` marks it finished, `POST /books/{id}/share` makes the private reading link, `GET /books/{id}/pdf` downloads a PDF, `POST /books/{id}/duplicate` copies it, and `DELETE` moves it to the trash (`POST /books/{id}/restore` brings it back).

@@ -1,0 +1,49 @@
+---
+title: 'Account, credits, billing and support'
+description: 'The profile, credits, plan and usage, orders, and support tickets through the API.'
+---
+## Account
+
+| Call | Ability | Does |
+| --- | --- | --- |
+| `GET /me` | `account:read` | The account, credits, plan and the key making the call. Works before the email is confirmed |
+| `PATCH /me` | `account:write` | Name, company, address and so on. Changing the email needs `current_password` and asks for the new address to be confirmed |
+| `POST /me/avatar` | `account:write` | A profile picture (multipart `image`) |
+| `PUT /me/password` | `account:write` | Changes the password and revokes every other key |
+| `DELETE /me` | `account:write` | Deletes the account and everything in it. Needs `password` and `confirm: true` |
+| `POST /auth/email/resend` | | Sends the confirmation link again |
+
+## Credits and usage
+
+```bash
+curl https://books.example.com/api/v1/me/credits -H "Authorization: Bearer mb_your_key"
+```
+
+| Call | Does |
+| --- | --- |
+| `GET /me/credits` | `balance`, what is `available`, what is `held` for work still running, the plan allowance and prepaid credits |
+| `GET /me/credits/transactions` | The history (`?filter=spent` or `added`) |
+| `GET /me/usage` | The plan, and every quota with its limit, what is used and what is left (`null` means unlimited) |
+
+Credits are held when AI work starts, for the most it can cost. When it finishes only what it used is charged, and a run that fails or is cancelled releases the hold.
+
+## Plans and orders
+
+These need the billing extension; without it they answer `404 billing_not_enabled`. Paying happens in the web checkout, where the payment gateways take over.
+
+| Call | Does |
+| --- | --- |
+| `GET /plans` | Plans that can be bought, with their limits and features |
+| `GET /subscription` | The current plan, or `null` on the free tier |
+| `GET /orders` | Your orders |
+
+## Support
+
+The same tickets as the help desk page.
+
+| Call | Does |
+| --- | --- |
+| `GET /support/tickets` | Your tickets (`?status=`) |
+| `POST /support/tickets` | Opens one: `subject`, `message`, optional `category`, `priority` and an image `attachment` |
+| `GET /support/tickets/{id}` | A ticket and its messages |
+| `POST /support/tickets/{id}/messages` | Replies. A reply reopens a resolved ticket; a closed ticket stays closed |

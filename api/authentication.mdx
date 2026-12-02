@@ -1,0 +1,94 @@
+---
+title: 'Authentication and abilities'
+description: 'API keys, signing in with a password, two-factor accounts, abilities, key lifetimes and how to keep keys safe.'
+---
+Every call except the [status page](/api/overview) needs an API key.
+
+```bash
+curl https://books.example.com/api/v1/books \
+  -H "Authorization: Bearer mb_your_key"
+```
+
+`X-API-Key: mb_your_key` works too. A key looks like `mb_` followed by 40 characters. MagicBook keeps only a hash of it, so the key is shown once, when it is made.
+
+## Make a key
+
+**In the panel.** Open **Account → API keys**, name the key, pick what it may do and how long it lasts, then copy it. You can see when each key was last used and revoke it at any time.
+
+**From the API.** With a key that has `keys:manage`:
+
+```bash
+curl -X POST https://books.example.com/api/v1/keys \
+  -H "Authorization: Bearer mb_your_key" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Nightly job", "preset": "read_only", "expires_in_days": 30}'
+```
+
+| Call | Does |
+| --- | --- |
+| `GET /keys` | Lists your keys (never the keys themselves) |
+| `POST /keys` | Makes one; the answer holds `token` once |
+| `POST /keys/{id}/rotate` | A new key with the same name and abilities; the old one stops at once |
+| `DELETE /keys/{id}` | Revokes a key |
+| `POST /auth/logout` | Revokes the key that made the call |
+
+A key can only make keys no stronger than itself. A read-only key can never be used to get a key that writes.
+
+## Sign in with a password
+
+An app that signs people in can swap an email and password for a key:
+
+```bash
+curl -X POST https://books.example.com/api/v1/auth/token \
+  -H "Content-Type: application/json" \
+  -d '{"email": "ana@example.com", "password": "…", "device_name": "Ana phone"}'
+```
+
+The answer holds the key, the account and the credit balance. Attempts are limited to 5 a minute per account and address. The administrator can switch this off in **API Settings**; keys made in account settings still work.
+
+<Note>
+Accounts with two-factor authentication answer `401 two_factor_required` until the request also carries `code` (from the authenticator app) or `recovery_code`.
+</Note>
+
+Other open calls: `POST /auth/register` creates an account when both the site and the API allow registration, and `POST /auth/forgot-password` emails a reset link (it always answers `202`, so it cannot be used to find out who has an account).
+
+## Abilities
+
+A key carries abilities. A route needs one, and the `403` says which is missing.
+
+| Ability | Lets the key |
+| --- | --- |
+| `books:read` | Read books, pages, chapters, the Story Journal, pictures, runs and voices |
+| `books:write` | Create, change and delete books, pages, chapters, journal entries and pictures; share links; upload your own pictures |
+| `generate` | Start AI work that spends credits: writing, drawing, narration |
+| `media:read` / `media:write` | List, read, upload and delete files in the media library |
+| `kids:read` / `kids:write` | Read and change the children used for Family and Storyland books |
+| `account:read` / `account:write` | Read the profile, credits, plan and usage; change the profile and password, or delete the account |
+| `support:read` / `support:write` | Read and open support tickets |
+| `keys:manage` | Make and revoke other keys |
+| `admin:read` / `admin:write` | Administrators only: see and change users, orders, activity and settings |
+
+`x:write` also lets a key read `x`. `*` means everything its owner may hold at the moment of each call, so a key made by an administrator who is later demoted loses the admin abilities straight away.
+
+There are three presets in the key form: **Read only**, **Make and change books** (books, AI, media, children, support) and **Everything on my account**. **Choose…** lets you tick abilities one by one.
+
+## What can stop a key
+
+| `code` | Why |
+| --- | --- |
+| `unauthenticated`, `invalid_token` | No key, or one that does not exist or was revoked |
+| `token_expired` | The key's lifetime ended. Make a new one |
+| `account_suspended` | The owner is suspended. Their keys stop working at once |
+| `email_unverified` | The site asks for confirmed emails and this one is not. Use `POST /auth/email/resend` |
+| `feature_not_included` | The owner's plan does not include **REST API access** |
+| `insufficient_scope` | The key lacks the ability the route needs (`required` says which) |
+| `api_disabled` | The administrator switched the API off |
+
+Changing a password through the API, or resetting it on the website, revokes the account's other keys.
+
+## Keep keys safe
+
+- Treat a key like a password. Never put it in a web page or an app that is shipped to people.
+- Give each script its own key, with only the abilities it needs, and a short lifetime.
+- Revoke a key the moment it may have leaked. You can also see unused keys in **API Settings** and revoke them.
+- A key made by an administrator can change users and settings. Give admin abilities to keys that run on servers you control.

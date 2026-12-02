@@ -1,0 +1,63 @@
+---
+title: 'Errors'
+description: 'The one shape every failure has, and what each code means.'
+---
+Every failure under `/api` has the same JSON shape:
+
+```json
+{
+  "message": "You do not have enough credits for this.",
+  "code": "insufficient_credits",
+  "required": 12,
+  "available": 4,
+  "request_id": "b6f1c0f2-…"
+}
+```
+
+- `message` is for people and may be translated.
+- `code` is for programs and **never changes**. Branch on it, not on the message.
+- `errors` is added to validation failures, mapping each field to its messages.
+- `request_id` is the same as the `X-Request-Id` header. Quote it when you contact support.
+
+## Status codes
+
+| Status | Meaning |
+| --- | --- |
+| `200`, `201` | Done. `201` also carries a `Location` header |
+| `202` | Accepted. The AI work is queued; follow the run in `data` (a `Location` header points to it) |
+| `204` | Done, nothing to return |
+| `400` | The body is not valid JSON (`invalid_json`) |
+| `401` | The key is missing, unknown or expired |
+| `402` | Not enough credits |
+| `403` | Not allowed: wrong ability, plan, limit or role |
+| `404` | Not found, or someone else's. The API never confirms that a book or file belonging to another person exists |
+| `409` | The state does not allow it |
+| `422` | The input is not valid |
+| `429` | Too many requests. Wait for `Retry-After` seconds |
+| `503` | The API is switched off (`api_disabled`) |
+| `500` | A problem on our side. It is logged; quote the `request_id`. Administrators' keys also get a `detail` line with the cause |
+
+## Codes
+
+| `code` | Status | When |
+| --- | --- | --- |
+| `validation_failed` | 422 | A field is missing or wrong; see `errors` |
+| `unauthenticated`, `invalid_token`, `token_expired` | 401 | See [Authentication](/api/authentication) |
+| `invalid_credentials`, `two_factor_required`, `invalid_two_factor_code` | 401 | Signing in with a password |
+| `insufficient_scope` | 403 | The key lacks an ability; `required` names it |
+| `feature_not_included` | 403 | The plan does not include it (`feature` names it) |
+| `quota_reached` | 403 | A plan limit would be passed (`quota`, `limit`). Also the book length limit |
+| `insufficient_credits` | 402 | `required` and `available` credits |
+| `content_blocked` | 422 | The safety check refused the text or picture |
+| `upload_rejected` | 422 | The file is not an accepted picture, too large, or does not fit your storage |
+| `account_suspended`, `email_unverified` | 403 | The account cannot use the API yet |
+| `admin_only`, `demo_mode` | 403 | Administrator endpoints, and the public demo |
+| `already_running`, `already_written`, `already_drawing` | 409 | The work is already under way, or the book already has words or pictures |
+| `format_locked`, `media_in_use`, `ticket_closed`, `key_limit_reached` | 409 | The state does not allow it |
+| `idempotency_key_reused` | 422 | The same `Idempotency-Key` was used for a different request |
+| `idempotency_in_progress` | 409 | The first request with that key is still running |
+| `rate_limited` | 429 | Wait for `Retry-After` |
+| `not_configured` | 503 | The administrator has not set something up, for example art styles |
+| `run_failed` | 409 | A run could not be started or finished, with the reason in `message` |
+
+A run that fails carries its own plain-words `error` and charges nothing.

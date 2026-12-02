@@ -1,0 +1,70 @@
+---
+title: 'Pages, chapters and the Story Journal'
+description: 'Read and edit the words of a book, keep earlier versions, and manage characters, places and rules.'
+---
+Everything the editors do can be done through the API.
+
+## Pages, chapters and scenes
+
+A picture book is a list of **pages**. A longer book is a list of **chapters**, each with **scenes**. They are all the same kind of thing, a *node*.
+
+| Call | Does |
+| --- | --- |
+| `GET /books/{id}/nodes` | The book in reading order, with scenes nested under chapters (`?flat=1` lists them without nesting) |
+| `POST /books/{id}/nodes` | Adds a page, a chapter, or a scene when `parent_id` is a chapter |
+| `GET /books/{id}/nodes/{node}` | One part |
+| `PATCH /books/{id}/nodes/{node}` | Changes its words and details |
+| `DELETE /books/{id}/nodes/{node}` | Deletes it (and a chapter's scenes) |
+| `PUT /books/{id}/nodes/order` | Puts one level in a new order. List every part of that level |
+
+The words are `content` (HTML: paragraphs, emphasis, headings, scene breaks) or `text` (plain, with blank lines between paragraphs). Both are cleaned the way the editor cleans pasted text. `word_count` is worked out for you.
+
+```bash
+curl -X POST https://books.example.com/api/v1/books/{id}/nodes \
+  -H "Authorization: Bearer mb_your_key" -H "Content-Type: application/json" \
+  -d '{"text": "Once upon a time there was a moon.", "picture_brief": "A moon over a hill.", "text_placement": "top"}'
+```
+
+Other fields: `title`, `summary`, `beat` (from the book's structure), `tension` (0 to 100), `status`, `target_words`, `character_ids`, `pov_entry_id`, `position`.
+
+### Length limits
+
+Plans limit a picture book's pages, and the words the **AI** writes into a longer book. Words you type yourself are never counted. Adding a page past the limit answers `403 quota_reached`.
+
+### Versions
+
+Every change to the words keeps the earlier words. `GET /books/{id}/nodes/{node}/revisions` lists them, and `POST …/revisions/{revision}/restore` puts one back.
+
+## The Story Journal
+
+The journal holds a book's characters, places, objects, rules and notes. The AI reads it so a book stays consistent.
+
+| Call | Does |
+| --- | --- |
+| `GET /books/{id}/journal` | Lists entries (`?type=character`) |
+| `POST /books/{id}/journal` | Adds one: `type` (`character`, `place`, `item`, `rule`, `faction`, `note`) and `name` |
+| `PATCH /books/{id}/journal/{entry}` | Changes it |
+| `DELETE /books/{id}/journal/{entry}` | Deletes it |
+
+```json
+{"type": "character", "name": "Ines", "aliases": ["The Keeper"],
+ "attributes": {"role": "protagonist", "want": "To keep the light", "traits": {"boldness": 70}},
+ "facts": [{"text": "Loses her sight in one eye", "from_node_id": 9}],
+ "exclude_from_ai": false}
+```
+
+- The fields in `attributes` depend on the type; `GET /meta` lists them. Characters also have a `role` and `traits` from 0 to 100.
+- A **fact** becomes true from a chapter on, for things that change during the story.
+- An entry with `exclude_from_ai: true` is never sent to the AI and cannot be filled in or drawn.
+- When you change an entry, fields you send are changed, the others are kept, and a `null` removes one.
+
+## Children
+
+Family and Storyland books can star your own children.
+
+| Call | Does |
+| --- | --- |
+| `GET /kids`, `POST /kids` | List and add |
+| `GET /kids/{id}`, `PATCH`, `DELETE` | One child. Books made for them are kept |
+
+A child has a first name, an `age` (1 to 16), a `pronoun` (`she`, `he`, `they`), `avatar` choices (`skin`, `hair`, `hair_colour`, `eyes`, `top`, listed in `GET /meta`), `likes` (up to eight) and `avoid`, things to leave out of stories. A photo is never kept on a profile.

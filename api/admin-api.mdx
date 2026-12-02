@@ -1,0 +1,57 @@
+---
+title: 'Admin API'
+description: 'Run the site from code: accounts, credits, plans, activity, support and the API settings. For administrators only.'
+---
+The admin endpoints live under `/api/v1/admin`. They need **two** things: the key belongs to an account with the admin role, and the key holds `admin:read` (to look) or `admin:write` (to change). Make such a key in **Account → API keys** while signed in as an administrator, and give it only what it needs.
+
+<Warning>
+A key with `admin:write` can create administrators and change any account. Keep it on servers you control, give it a short lifetime, and revoke it when the job is done. The public demo refuses every admin write.
+</Warning>
+
+## What it covers
+
+| Area | Calls |
+| --- | --- |
+| **Users** | `GET /admin/users` (`q`, `status`, `group`), `POST /admin/users`, `GET`, `PATCH` and `DELETE /admin/users/{user}` |
+| **Credits and plans** | `POST /admin/users/{user}/credits` adds credits, `PATCH` with `credits` sets the allowance, `POST /admin/users/{user}/subscription` puts the account on a plan |
+| **Books** | `GET /admin/books`, `GET /admin/books/{id}` and `…/nodes`, read only, for safety review |
+| **Activity** | `GET /admin/runs`, `GET /admin/moderation` (the safety log), `GET /admin/stats`, `GET /admin/models` |
+| **Billing** | `GET /admin/plans`, `/admin/subscriptions`, `/admin/orders`. Read only, and only while billing is on |
+| **Support** | `GET /admin/support/tickets`, `POST …/{ticket}/messages` answers, `PATCH …/{ticket}` sets the status |
+| **API** | `GET` and `PUT /admin/settings/api`, `GET` and `PUT /admin/settings/books` (the longest a book may be), `GET /admin/keys`, `DELETE /admin/keys/{key}`, `DELETE /admin/users/{user}/keys` |
+
+`{user}` is the public user id, the one the admin panel shows in its URLs.
+
+### Create an account
+
+```bash
+curl -X POST https://books.example.com/api/v1/admin/users \
+  -H "Authorization: Bearer mb_admin_key" -H "Content-Type: application/json" \
+  -d '{"name": "Ana Writer", "email": "ana@example.com", "password": "a-long-password-1",
+       "group": "subscriber", "credits": 120}'
+```
+
+The account can sign in at once (its email counts as confirmed unless you send `email_verified: false`), gets the role of its group and the credits you give.
+
+### Rules that protect you
+
+- You cannot demote, suspend or delete your own account, nor the last administrator.
+- A new password or a suspension revokes the account's API keys at once.
+- An administrator account cannot be put on a plan.
+
+## What is deliberately not here
+
+Plans are created and edited in the panel, because each one is also created at the payment gateways. Payment gateways, AI provider keys, SMTP and other secrets are not reachable through the API at all, so a leaked admin key cannot read or replace them. Reading is limited to what the panel shows on screen.
+
+## API Settings
+
+**Backend Settings → API Settings** (or `PUT /admin/settings/api`):
+
+| Setting | Does |
+| --- | --- |
+| Enable the API | The master switch |
+| Sign in with a password | Lets apps swap an email and password for a key |
+| Create accounts | Lets apps register accounts (site registration must also be on) |
+| Requests, AI requests and uploads per minute | The rate limits |
+| Keys per account, longest a key may last, default lifetime | Key rules |
+| All keys | Every key on the site, with its owner and last use, and a button to revoke it |

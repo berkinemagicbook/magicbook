@@ -1,0 +1,87 @@
+---
+title: 'Pictures and uploads'
+description: 'Have the AI draw pages, covers and characters, or bring your own pictures, and switch between versions.'
+---
+A book has three kinds of picture:
+
+| Kind | What it is | Endpoint |
+| --- | --- | --- |
+| `page` | The picture of one page of a picture book | `POST /books/{id}/nodes/{node}/illustration` |
+| `cover` | The cover, for a book of any format | `POST /books/{id}/cover` |
+| `character_sheet` | A character's reference picture. Pages are drawn from the sheets, so a character looks the same on every page | `POST /books/{id}/journal/{entry}/illustration` |
+
+Each takes **either** a request to draw **or** your own picture.
+
+## Let the AI draw it
+
+Send nothing, or a few options. The answer is `202` with a run to poll (see [Create a book](/api/create-a-book)); this needs the `generate` ability and credits, and an image provider set up by the administrator.
+
+```bash
+curl -X POST https://books.example.com/api/v1/books/{id}/nodes/412/illustration \
+  -H "Authorization: Bearer mb_your_key" \
+  -H "Content-Type: application/json" \
+  -d '{"brief": "Dot flies over the pizza castle at sunset", "art_style": "watercolor"}'
+```
+
+- `brief` replaces what the page's picture shows. Without it the page's own picture brief and the characters on the page are used.
+- `art_style` changes the book's style from now on (a slug or id from `GET /art-styles`). Books for children only offer kid-friendly styles.
+- The first picture of a book picks a style for it if none was chosen.
+
+When the run is done, `output.url` is the picture. It becomes the current picture of the page, and the earlier pictures stay as versions.
+
+### Draw everything that is missing
+
+```bash
+curl -X POST https://books.example.com/api/v1/books/{id}/illustrations/draw \
+  -H "Authorization: Bearer mb_your_key"
+```
+
+This draws a sheet for every character who is in a picture and has none, then every page without a picture, then the cover. Pictures that already exist are left alone. The answer lists the runs and where the book has got to; follow it with `GET /books/{id}/progress`.
+
+## Bring your own picture
+
+Send the picture instead, and it becomes the current one at once. The answer is `201`. This needs `books:write` only, and no credits.
+
+```bash
+# a file
+curl -X POST https://books.example.com/api/v1/books/{id}/cover \
+  -H "Authorization: Bearer mb_your_key" \
+  -F "image=@cover.png" -F "alt_text=A dragon on a hill"
+
+# or base64 inside JSON
+curl -X POST https://books.example.com/api/v1/books/{id}/cover \
+  -H "Authorization: Bearer mb_your_key" \
+  -H "Content-Type: application/json" \
+  -d '{"image_base64": "data:image/png;base64,iVBORw0KGgo…"}'
+
+# or a picture already in your media library
+curl -X POST …/books/{id}/cover -d '{"media_id": 87}'
+```
+
+- PNG, JPEG, WebP or GIF, up to 10 MB. The type is read from the file's own bytes, not its name.
+- Every picture is checked for safety for the book's audience, the same way the panel checks uploads. A refused picture answers `422 content_blocked`.
+- Pictures are stored in your media library and count towards your plan's media storage.
+
+## Versions
+
+Redrawing or uploading never deletes the old picture.
+
+```bash
+curl "https://books.example.com/api/v1/books/{id}/illustrations?versions=1" -H "Authorization: Bearer mb_your_key"
+curl -X PUT https://books.example.com/api/v1/books/{id}/illustrations/{illustration}/current -H "Authorization: Bearer mb_your_key"
+```
+
+Each picture says whether it was drawn (`source: "ai"`) or uploaded, which version it is, and whether it is the current one.
+
+## The media library
+
+| Call | Does |
+| --- | --- |
+| `GET /media` | Lists files (`type`, `folder`, `q`, pagination) |
+| `POST /media` | Uploads a file: multipart `file`, or JSON `file_base64` for a picture. `folder` and `alt_text` are optional |
+| `PATCH /media/{id}` | Changes the description or folder |
+| `DELETE /media/{id}` | Deletes a file. A file a book uses as a picture or cover is kept (`409 media_in_use`): replace it in the book first |
+
+## Narration
+
+`GET /voices?book={id}` lists the voices on offer (a book for children only gets voices marked kid-friendly). `POST /books/{id}/narration` with a `voice_id` records every chapter or page that has no recording, or an out-of-date one, one after another. `GET /books/{id}/narration` returns each recording's audio URL and the time each word is spoken, so a player can highlight along. It needs narration in the plan and uses credits.

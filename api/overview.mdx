@@ -1,0 +1,78 @@
+---
+title: 'REST API overview'
+description: 'Make books, pictures and accounts from your own code. What the API is, how to switch it on, and the rules every call follows.'
+---
+The REST API does what the panels do, from code: create Storyland, Family and Writer's Room books, have the AI write and draw them, upload your own pictures, manage the media library, and run accounts, credits and support. Everything uses the same engine, plan limits, credits and safety checks as the web app.
+
+The base address is your site plus `/api/v1`, for example `https://books.example.com/api/v1`. Requests and answers are JSON.
+
+## Switch it on
+
+Two things decide who can use the API.
+
+1. **The master switch.** Go to **Backend Settings → API Settings** and keep **Enable the API** on. When it is off every call except the status page answers `503`.
+2. **The plan.** The API is a plan feature called **REST API access**. Switch it on for each plan under **Pricing Plans**. Administrators always have it, and so does everyone when billing is off.
+
+<Note>
+New plans start with the API off, like the other premium features. The demo "Publisher" plan includes it.
+</Note>
+
+## Try it
+
+Make a key in **Account → API keys**, then:
+
+```bash
+curl https://books.example.com/api/v1/me \
+  -H "Authorization: Bearer mb_your_key"
+```
+
+Every call has its own page in the **API reference** tab, with its parameters, request and response fields, and examples in cURL, JavaScript, Python and PHP. Start with [Get your account](/api-reference/account/get-me). The same description is the OpenAPI file at `/api/v1/openapi.json` on your site. Import it into Postman, Insomnia or any client generator.
+
+## How calls work
+
+| Rule | What it means |
+| --- | --- |
+| **Keys** | Send `Authorization: Bearer mb_…`. See [Authentication](/api/authentication). |
+| **Abilities** | A key carries abilities such as `books:write` or `generate`. Each route needs one. |
+| **Errors** | Every failure has the same shape and a stable `code`. See [Errors](/api/errors). |
+| **Asynchronous AI work** | Anything that writes or draws answers `202` with a *run*. You poll it. See [Create a book](/api/create-a-book). |
+| **Retries** | Add an `Idempotency-Key` header to POSTs. The same key returns the first answer instead of running the work twice. |
+| **Rate limits** | Calls are limited per key. A `429` carries `Retry-After`. |
+| **Pagination** | Long lists (books, files, runs, tickets, accounts) take `page` and `per_page` (up to 100) and answer `data`, `links` and `meta`. |
+| **Requests** | Every answer carries `X-Request-Id`. Send your own `X-Request-Id` to trace a call. Quote it to support. |
+| **Language** | `Accept-Language` picks the language of messages when the site has it. |
+
+### Retrying safely
+
+Starting a book spends credits. If a connection drops you will not know whether it started. Send the same `Idempotency-Key` again and you get the first answer back, marked `Idempotent-Replayed: true`. Keys are kept for 24 hours. Using one key for a different request is refused.
+
+```bash
+curl -X POST https://books.example.com/api/v1/books \
+  -H "Authorization: Bearer mb_your_key" \
+  -H "Idempotency-Key: order-1042-book" \
+  -H "Content-Type: application/json" \
+  -d '{"mode": "storyland", "generate": true, "story": {"dice": true}}'
+```
+
+### Browsers
+
+Browser apps on another domain can call the API. Cross-origin requests are allowed from everywhere by default. To limit them, set `API_ALLOWED_ORIGINS` in `.env` to a comma-separated list, for example `https://app.example.com`. See [Environment variables](/advanced/environment-variables).
+
+## Limits
+
+Defaults, all changeable in **API Settings**:
+
+| Limit | Default |
+| --- | --- |
+| Calls per minute, per key | 120 |
+| AI requests per minute, per account | 20 |
+| Uploads per minute, per account | 30 |
+| Keys per account | 10 |
+| Longest a key may last | 365 days |
+| Password sign-in attempts | 5 a minute per account and address |
+
+Plan quotas, credits and book length limits apply exactly as in the panels. A call that would go past one is refused with a clear `code`, and nothing is charged.
+
+## Adding your own routes
+
+A plugin can add API routes by placing a file in `routes/extensions/api/`. It is loaded inside the signed-in group, so it gets authentication, the plan check, rate limiting and idempotency without extra work.
